@@ -14,12 +14,21 @@ if [[ -z "${VERSION}" || -z "${TARGET_ARCH}" ]]; then
   exit 2
 fi
 
+case "${TARGET_ARCH}" in
+  amd64) TARGET_TRIPLE="x86_64-unknown-linux-gnu" ;;
+  arm64) TARGET_TRIPLE="aarch64-unknown-linux-gnu" ;;
+  *)
+    echo "unsupported architecture: ${TARGET_ARCH}" >&2
+    exit 2
+    ;;
+esac
+
 mkdir -p "${DIST_DIR}"
 mkdir -p "${BUILD_DIR}"
 
 make -C "${ROOT_DIR}" clean
 make -C "${ROOT_DIR}" test
-make -C "${ROOT_DIR}" CC="${CC_BIN}"
+make -C "${ROOT_DIR}" CC="${CC_BIN}" TARGET_TRIPLE="${TARGET_TRIPLE}"
 
 PACKAGE_ROOT="${DIST_DIR}/${BIN_NAME}-${VERSION}-linux-${TARGET_ARCH}"
 rm -rf "${PACKAGE_ROOT}" "${PACKAGE_ROOT}.tar.gz" "${PACKAGE_ROOT}.tar.gz.sha256"

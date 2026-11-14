@@ -29,8 +29,10 @@ jobs:
         include:
           - arch: amd64
             compiler: cc
+            target: x86_64-unknown-linux-gnu
           - arch: arm64
             compiler: aarch64-linux-gnu-gcc
+            target: aarch64-unknown-linux-gnu
 
     steps:
       - name: Check out repository
@@ -42,10 +44,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu
 
+      - name: Add Rust target
+        run: rustup target add "${{ matrix.target }}"
+
       - name: Build binary
         run: |
           make clean
-          make CC="${{ matrix.compiler }}"
+          make CC="${{ matrix.compiler }}" TARGET_TRIPLE="${{ matrix.target }}"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7

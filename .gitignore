@@ -1,5 +1,6 @@
 build/
 dist/
+target/
 captures/
 extracted/
 scratch/
@@ -8,3 +9,4 @@ AnkerWork_Installer_Official.exe
 AnkerWork_Official.dmg
 *.core
 core
+.kilo

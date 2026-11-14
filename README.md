@@ -85,13 +85,19 @@ Download the release tarball for your architecture if you do not want to build f
 ## Build
 
 ```sh
+cargo build --release
+```
+
+`make` is kept as a wrapper that builds the crate and copies the binary to the documented path:
+
+```sh
 make
 ```
 
 Run tests:
 
 ```sh
-make test
+cargo test
 ```
 
 ## Usage
@@ -138,3 +144,13 @@ Compatibility aliases are also available:
 - The standard `zoom_absolute` control is separate from the vendor FOV preset control.
 - On this machine, `/dev/video0` is the node that accepts the camera extension-unit queries.
 - The vendor macOS code uses a 64-byte staging buffer for FOV, but Linux reports the real control length as `60`, and the Linux ioctl path must use the reported length.
+
+## Port Notes
+
+This implementation is a Rust port of the original C tool. The CLI contract is unchanged: same binary name, subcommands, `--device` flag, output formatting and exit codes (`0` ok, `1` device or ioctl failure, `2` usage or unknown control).
+
+One intentional behavior change: the C `parse_i32` helper truncated `long` to `int32_t`, so values outside the `int32_t` range were accepted and wrapped silently. The Rust version rejects them with `EINVAL`.
+
+## Acknowledgements
+
+Based on the original C project by Eran Sandler.

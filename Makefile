@@ -1,30 +1,29 @@
+CARGO ?= cargo
 CC ?= cc
-CFLAGS ?= -O2 -Wall -Wextra -Werror -std=c11
-
 BUILD_DIR := build
-SRC_DIR := src
-TEST_DIR := tests
+BIN_NAME := anker-powerconf-c200-linux-tools
+TARGET_TRIPLE ?=
 
-COMMON_SRCS := $(SRC_DIR)/c200_fov.c
-COMMON_SRCS += $(SRC_DIR)/c200_vendor.c $(SRC_DIR)/c200_controls.c
-CLI_SRCS := $(COMMON_SRCS) $(SRC_DIR)/c200_fov_cli.c
-TEST_SRCS := $(COMMON_SRCS) $(TEST_DIR)/test_c200_fov.c
+ifeq ($(TARGET_TRIPLE),)
+CARGO_TARGET :=
+TARGET_DIR := target/release
+else
+CARGO_TARGET := --target $(TARGET_TRIPLE)
+TARGET_DIR := target/$(TARGET_TRIPLE)/release
+endif
+
+RUSTFLAGS := -C linker=$(CC)
+export RUSTFLAGS
 
 .PHONY: all test clean
 
-all: $(BUILD_DIR)/anker-powerconf-c200-linux-tools
-
-$(BUILD_DIR):
+all:
+	$(CARGO) build --release $(CARGO_TARGET)
 	mkdir -p $(BUILD_DIR)
+	cp $(TARGET_DIR)/$(BIN_NAME) $(BUILD_DIR)/$(BIN_NAME)
 
-$(BUILD_DIR)/anker-powerconf-c200-linux-tools: $(CLI_SRCS) | $(BUILD_DIR)
-	$(CC) $(CFLAGS) -I$(SRC_DIR) $(CLI_SRCS) -o $@
-
-$(BUILD_DIR)/test_c200_fov: $(TEST_SRCS) | $(BUILD_DIR)
-	$(CC) $(CFLAGS) -I$(SRC_DIR) $(TEST_SRCS) -o $@
-
-test: $(BUILD_DIR)/test_c200_fov
-	$(BUILD_DIR)/test_c200_fov
+test:
+	$(CARGO) test
 
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf $(BUILD_DIR) target

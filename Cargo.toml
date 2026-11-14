@@ -1,0 +1,13 @@
+[package]
+name = "anker-powerconf-c200-linux-tools"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Linux CLI for the Anker PowerConf C200 webcam vendor and V4L2 controls"
+
+[[bin]]
+name = "anker-powerconf-c200-linux-tools"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
