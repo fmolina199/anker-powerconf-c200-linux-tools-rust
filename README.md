@@ -153,4 +153,4 @@ One intentional behavior change: the C `parse_i32` helper truncated `long` to `i
 
 ## Acknowledgements
 
-Based on the original C project by Eran Sandler.
+Based on the [original C project](https://github.com/erans/anker-powerconf-c200-linux-tools) by Eran Sandler.
