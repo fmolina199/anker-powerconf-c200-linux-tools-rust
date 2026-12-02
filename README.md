@@ -102,11 +102,22 @@ cargo test
 
 ## Usage
 
-List controls:
+List controls (name, min/max range, description):
 
 ```sh
 ./build/anker-powerconf-c200-linux-tools list-controls
 ```
+
+```text
+fov                          min=0 max=65535      Vendor FOV preset/value
+hdr                          min=0 max=1          Vendor HDR toggle
+anti_flicker                 min=0 max=255        Vendor anti-flicker mode
+brightness                   min=0 max=100        Standard UVC brightness
+pan_absolute                 min=-36000 max=36000 Standard UVC pan
+zoom_absolute                min=100 max=400      Standard UVC zoom
+```
+
+The ranges are queried from the device: standard controls use `VIDIOC_QUERYCTRL`, vendor controls use the extension-unit `GET_MIN` (`0x82`) and `GET_MAX` (`0x83`) requests decoded at the control's value offset. Vendor boolean controls are reported as `0..1`. Controls the device does not expose are printed as `min=? max=?` with a warning on stderr, and `list-controls` still exits `0` when the device node cannot be opened.
 
 Read a control:
 

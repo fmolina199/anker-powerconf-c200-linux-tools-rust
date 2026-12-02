@@ -6,6 +6,8 @@ pub const MAX_PAYLOAD_SIZE: usize = 64;
 
 pub const SET_CUR: u8 = 0x01;
 pub const GET_CUR: u8 = 0x81;
+pub const GET_MIN: u8 = 0x82;
+pub const GET_MAX: u8 = 0x83;
 pub const GET_LEN: u8 = 0x85;
 
 pub fn get_length(device: &mut dyn Device, selector: u8) -> Result<u16> {
@@ -21,11 +23,19 @@ pub fn get_length(device: &mut dyn Device, selector: u8) -> Result<u16> {
     Ok(size)
 }
 
-pub fn get_payload(device: &mut dyn Device, selector: u8) -> Result<(u16, [u8; MAX_PAYLOAD_SIZE])> {
+pub fn query_payload(
+    device: &mut dyn Device,
+    selector: u8,
+    query: u8,
+) -> Result<(u16, [u8; MAX_PAYLOAD_SIZE])> {
     let size = get_length(device, selector)?;
     let mut payload = [0u8; MAX_PAYLOAD_SIZE];
-    device.xu_query(UNIT_ID, selector, GET_CUR, size, &mut payload)?;
+    device.xu_query(UNIT_ID, selector, query, size, &mut payload)?;
     Ok((size, payload))
+}
+
+pub fn get_payload(device: &mut dyn Device, selector: u8) -> Result<(u16, [u8; MAX_PAYLOAD_SIZE])> {
+    query_payload(device, selector, GET_CUR)
 }
 
 pub fn set_payload(
@@ -93,6 +103,31 @@ pub fn set_u16(
     payload[value_offset] = (value & 0xff) as u8;
     payload[value_offset + 1] = (value >> 8) as u8;
     set_payload(device, selector, &mut payload, size)
+}
+
+pub fn get_u8_limits(device: &mut dyn Device, selector: u8) -> Result<(u8, u8)> {
+    let (_, min) = query_payload(device, selector, GET_MIN)?;
+    let (_, max) = query_payload(device, selector, GET_MAX)?;
+
+    Ok((min[0], max[0]))
+}
+
+pub fn get_u16_limits(
+    device: &mut dyn Device,
+    selector: u8,
+    value_offset: usize,
+) -> Result<(u16, u16)> {
+    if value_offset + 1 >= MAX_PAYLOAD_SIZE {
+        return Err(C200Error::new(libc::EINVAL));
+    }
+
+    let (_, min) = query_payload(device, selector, GET_MIN)?;
+    let (_, max) = query_payload(device, selector, GET_MAX)?;
+
+    Ok((
+        u16::from_le_bytes([min[value_offset], min[value_offset + 1]]),
+        u16::from_le_bytes([max[value_offset], max[value_offset + 1]]),
+    ))
 }
 
 #[cfg(test)]
@@ -174,6 +209,42 @@ mod tests {
 
         set_bool(&mut fake, 0x13, false).unwrap();
         assert_eq!(fake.queries[0].4, vec![0x00]);
+    }
+
+    #[test]
+    fn u8_limits_use_get_min_and_get_max() {
+        let mut fake = FakeDevice::new();
+        fake.control(0x12, 1, &[0x02]);
+        fake.limits(0x12, &[0x01], &[0x03]);
+
+        assert_eq!(get_u8_limits(&mut fake, 0x12).unwrap(), (1, 3));
+    }
+
+    #[test]
+    fn u16_limits_use_the_value_offset() {
+        let mut min = [0u8; 60];
+        let mut max = [0u8; 60];
+        min[2] = 65;
+        max[2] = 0xff;
+        max[3] = 0x17;
+
+        let mut fake = FakeDevice::new();
+        fake.control(FOV_SELECTOR, 60, &[0x00, 0x01, 0x4e, 0x00]);
+        fake.limits(FOV_SELECTOR, &min, &max);
+
+        assert_eq!(
+            get_u16_limits(&mut fake, FOV_SELECTOR, 2).unwrap(),
+            (65, 6143)
+        );
+    }
+
+    #[test]
+    fn limits_offset_past_the_buffer_is_invalid() {
+        let mut fake = FakeDevice::new();
+        fake.control(FOV_SELECTOR, 60, &[0; 64]);
+
+        let err = get_u16_limits(&mut fake, FOV_SELECTOR, 63).unwrap_err();
+        assert_eq!(err.errno(), libc::EINVAL);
     }
 
     #[test]

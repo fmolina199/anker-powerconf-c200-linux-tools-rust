@@ -7,13 +7,18 @@ use crate::vendor;
 
 pub const FOV_SELECTOR: u8 = 0x10;
 pub const FOV_PAYLOAD_SIZE: usize = vendor::MAX_PAYLOAD_SIZE;
+pub const FOV_VALUE_OFFSET: usize = 2;
 
 pub fn get(device: &mut dyn Device) -> Result<u16> {
-    vendor::get_u16(device, FOV_SELECTOR, 2)
+    vendor::get_u16(device, FOV_SELECTOR, FOV_VALUE_OFFSET)
 }
 
 pub fn set(device: &mut dyn Device, value: u16) -> Result<()> {
-    vendor::set_u16(device, FOV_SELECTOR, value, 2)
+    vendor::set_u16(device, FOV_SELECTOR, value, FOV_VALUE_OFFSET)
+}
+
+pub fn get_limits(device: &mut dyn Device) -> Result<(u16, u16)> {
+    vendor::get_u16_limits(device, FOV_SELECTOR, FOV_VALUE_OFFSET)
 }
 
 #[allow(dead_code)]
@@ -21,14 +26,14 @@ pub fn encode_set_payload(payload: &mut [u8; FOV_PAYLOAD_SIZE], value: u16) {
     *payload = [0u8; FOV_PAYLOAD_SIZE];
     payload[0] = 0x00;
     payload[1] = 0x01;
-    payload[2] = (value & 0xff) as u8;
-    payload[3] = (value >> 8) as u8;
-    payload[4] = 0x00;
+    payload[FOV_VALUE_OFFSET] = (value & 0xff) as u8;
+    payload[FOV_VALUE_OFFSET + 1] = (value >> 8) as u8;
+    payload[FOV_VALUE_OFFSET + 2] = 0x00;
 }
 
 #[allow(dead_code)]
 pub fn decode_payload(payload: &[u8; FOV_PAYLOAD_SIZE]) -> u16 {
-    u16::from_le_bytes([payload[2], payload[3]])
+    u16::from_le_bytes([payload[FOV_VALUE_OFFSET], payload[FOV_VALUE_OFFSET + 1]])
 }
 
 pub fn parse_value(text: &str) -> Option<u16> {

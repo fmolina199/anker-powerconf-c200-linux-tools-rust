@@ -4,6 +4,12 @@ use std::os::unix::io::RawFd;
 use crate::error::{last_errno, C200Error, Result};
 use crate::ioctl;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ControlLimits {
+    pub min: i32,
+    pub max: i32,
+}
+
 pub trait Device {
     fn xu_query(
         &mut self,
@@ -15,6 +21,7 @@ pub trait Device {
     ) -> Result<()>;
     fn v4l2_get(&mut self, id: u32) -> Result<i32>;
     fn v4l2_set(&mut self, id: u32, value: i32) -> Result<()>;
+    fn v4l2_query(&mut self, id: u32) -> Result<ControlLimits>;
 }
 
 pub struct RealDevice {
@@ -86,13 +93,45 @@ impl Device for RealDevice {
 
         Ok(())
     }
+
+    fn v4l2_query(&mut self, id: u32) -> Result<ControlLimits> {
+        let mut query = ioctl::V4l2QueryCtrl {
+            id,
+            ctrl_type: 0,
+            name: [0; 32],
+            minimum: 0,
+            maximum: 0,
+            step: 0,
+            default_value: 0,
+            flags: 0,
+            reserved: [0; 2],
+        };
+
+        let rc = unsafe {
+            libc::ioctl(
+                self.fd,
+                ioctl::VIDIOC_QUERYCTRL as libc::c_ulong,
+                &mut query,
+            )
+        };
+        if rc < 0 {
+            return Err(C200Error::new(last_errno()));
+        }
+
+        Ok(ControlLimits {
+            min: query.minimum,
+            max: query.maximum,
+        })
+    }
 }
 
 #[cfg(test)]
 pub struct FakeDevice {
     pub lengths: std::collections::HashMap<u8, u16>,
     pub payloads: std::collections::HashMap<u8, Vec<u8>>,
+    pub limit_payloads: std::collections::HashMap<(u8, u8), Vec<u8>>,
     pub v4l2: std::collections::HashMap<u32, i32>,
+    pub v4l2_limits: std::collections::HashMap<u32, ControlLimits>,
     pub queries: Vec<(u8, u8, u8, u16, Vec<u8>)>,
     pub errno: Option<i32>,
 }
@@ -103,7 +142,9 @@ impl FakeDevice {
         FakeDevice {
             lengths: std::collections::HashMap::new(),
             payloads: std::collections::HashMap::new(),
+            limit_payloads: std::collections::HashMap::new(),
             v4l2: std::collections::HashMap::new(),
+            v4l2_limits: std::collections::HashMap::new(),
             queries: Vec::new(),
             errno: None,
         }
@@ -112,6 +153,18 @@ impl FakeDevice {
     pub fn control(&mut self, selector: u8, length: u16, payload: &[u8]) {
         self.lengths.insert(selector, length);
         self.payloads.insert(selector, payload.to_vec());
+    }
+
+    pub fn limits(&mut self, selector: u8, min: &[u8], max: &[u8]) {
+        self.limit_payloads
+            .insert((selector, crate::vendor::GET_MIN), min.to_vec());
+        self.limit_payloads
+            .insert((selector, crate::vendor::GET_MAX), max.to_vec());
+    }
+
+    pub fn v4l2_control(&mut self, id: u32, limits: ControlLimits) {
+        self.v4l2_limits.insert(id, limits);
+        self.v4l2.insert(id, limits.min);
     }
 }
 
@@ -136,6 +189,15 @@ impl Device for FakeDevice {
             }
             crate::vendor::GET_CUR => {
                 let stored = self.payloads.get(&selector).cloned().unwrap_or_default();
+                let len = (size as usize).min(stored.len());
+                payload[..len].copy_from_slice(&stored[..len]);
+            }
+            crate::vendor::GET_MIN | crate::vendor::GET_MAX => {
+                let stored = self
+                    .limit_payloads
+                    .get(&(selector, query))
+                    .cloned()
+                    .unwrap_or_default();
                 let len = (size as usize).min(stored.len());
                 payload[..len].copy_from_slice(&stored[..len]);
             }
@@ -170,5 +232,15 @@ impl Device for FakeDevice {
         }
         self.v4l2.insert(id, value);
         Ok(())
+    }
+
+    fn v4l2_query(&mut self, id: u32) -> Result<ControlLimits> {
+        if let Some(errno) = self.errno {
+            return Err(C200Error::new(errno));
+        }
+        self.v4l2_limits
+            .get(&id)
+            .copied()
+            .ok_or(C200Error::new(libc::ENOTTY))
     }
 }

@@ -105,10 +105,79 @@ fn handle_set_control(
     }
 }
 
-fn list_controls() {
-    for control in controls::CONTROLS {
-        println!("{:<28} {}", control.name, control.description);
+fn control_limits(
+    device: &mut dyn Device,
+    control: &controls::ControlInfo,
+) -> error::Result<device::ControlLimits> {
+    match control.kind {
+        ControlKind::VendorBool => {
+            let (min, _) = vendor::get_u8_limits(device, control.id as u8)?;
+            Ok(device::ControlLimits {
+                min: min as i32,
+                max: 1,
+            })
+        }
+        ControlKind::VendorU8 => {
+            let (min, max) = vendor::get_u8_limits(device, control.id as u8)?;
+            Ok(device::ControlLimits {
+                min: min as i32,
+                max: max as i32,
+            })
+        }
+        ControlKind::VendorFov => {
+            let (min, max) = fov::get_limits(device)?;
+            Ok(device::ControlLimits {
+                min: min as i32,
+                max: max as i32,
+            })
+        }
+        ControlKind::V4l2Bool | ControlKind::V4l2Int | ControlKind::V4l2Menu => {
+            device.v4l2_query(control.id)
+        }
     }
+}
+
+fn format_limits(limits: device::ControlLimits) -> String {
+    format!("min={} max={}", limits.min, limits.max)
+}
+
+fn format_row(control: &controls::ControlInfo, limits: &str) -> String {
+    format!(
+        "{:<28} {:<20} {}",
+        control.name, limits, control.description
+    )
+}
+
+const UNKNOWN_LIMITS: &str = "min=? max=?";
+
+fn list_controls(device_path: &str) -> i32 {
+    let mut device = match device::RealDevice::open(device_path) {
+        Ok(device) => Some(device),
+        Err(err) => {
+            eprintln!("warning: failed to open {device_path}: {err}");
+            None
+        }
+    };
+
+    for control in controls::CONTROLS {
+        let limits = match device.as_mut() {
+            Some(device) => match control_limits(device, control) {
+                Ok(limits) => format_limits(limits),
+                Err(err) => {
+                    eprintln!(
+                        "warning: cannot query limits for {} on {device_path}: {err}",
+                        control.name
+                    );
+                    UNKNOWN_LIMITS.to_string()
+                }
+            },
+            None => UNKNOWN_LIMITS.to_string(),
+        };
+
+        println!("{}", format_row(control, &limits));
+    }
+
+    0
 }
 
 fn run(args: &[String]) -> i32 {
@@ -140,7 +209,7 @@ fn run(args: &[String]) -> i32 {
             return 2;
         }
 
-        list_controls();
+        list_controls(device);
         return 0;
     }
 
@@ -234,4 +303,106 @@ fn run(args: &[String]) -> i32 {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     std::process::exit(run(&args));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::device::{ControlLimits, FakeDevice};
+
+    #[test]
+    fn v4l2_limits_come_from_queryctrl() {
+        let mut fake = FakeDevice::new();
+        fake.v4l2_control(
+            controls::V4L2_CID_PAN_ABSOLUTE,
+            ControlLimits {
+                min: -36000,
+                max: 36000,
+            },
+        );
+
+        let control = controls::find_control("pan_absolute").unwrap();
+        assert_eq!(
+            control_limits(&mut fake, control).unwrap(),
+            ControlLimits {
+                min: -36000,
+                max: 36000,
+            }
+        );
+    }
+
+    #[test]
+    fn missing_v4l2_control_reports_no_limits() {
+        let mut fake = FakeDevice::new();
+        let control = controls::find_control("brightness").unwrap();
+        let err = control_limits(&mut fake, control).unwrap_err();
+
+        assert_eq!(err.errno(), libc::ENOTTY);
+    }
+
+    #[test]
+    fn vendor_bool_limits_are_on_and_off() {
+        let mut fake = FakeDevice::new();
+        fake.control(0x13, 60, &[0x01; 60]);
+        fake.limits(0x13, &[0x00; 60], &[0xff; 60]);
+
+        let control = controls::find_control("hdr").unwrap();
+        assert_eq!(
+            control_limits(&mut fake, control).unwrap(),
+            ControlLimits { min: 0, max: 1 }
+        );
+    }
+
+    #[test]
+    fn vendor_u8_limits_are_read_from_the_payload() {
+        let mut fake = FakeDevice::new();
+        fake.control(0x12, 60, &[0x02; 60]);
+        fake.limits(0x12, &[0x01; 60], &[0x03; 60]);
+
+        let control = controls::find_control("anti_flicker").unwrap();
+        assert_eq!(
+            control_limits(&mut fake, control).unwrap(),
+            ControlLimits { min: 1, max: 3 }
+        );
+    }
+
+    #[test]
+    fn fov_limits_are_read_at_the_value_offset() {
+        let mut min = [0u8; 60];
+        let mut max = [0u8; 60];
+        min[2] = 65;
+        max[2] = 195;
+        max[3] = 0x17;
+
+        let mut fake = FakeDevice::new();
+        fake.control(0x10, 60, &[0x00; 60]);
+        fake.limits(0x10, &min, &max);
+
+        let control = controls::find_control("fov").unwrap();
+        assert_eq!(
+            control_limits(&mut fake, control).unwrap(),
+            ControlLimits { min: 65, max: 6083 }
+        );
+    }
+
+    #[test]
+    fn limits_and_rows_are_formatted() {
+        assert_eq!(
+            format_limits(ControlLimits { min: 0, max: 100 }),
+            "min=0 max=100"
+        );
+        assert_eq!(
+            format_limits(ControlLimits {
+                min: -36000,
+                max: 36000,
+            }),
+            "min=-36000 max=36000"
+        );
+
+        let control = controls::find_control("brightness").unwrap();
+        assert_eq!(
+            format_row(control, "min=0 max=100"),
+            "brightness                   min=0 max=100        Standard UVC brightness"
+        );
+    }
 }
