@@ -149,6 +149,11 @@ fn format_row(control: &controls::ControlInfo, limits: &str) -> String {
 }
 
 const UNKNOWN_LIMITS: &str = "min=? max=?";
+const UNSUPPORTED_LIMITS: &str = "not supported";
+
+fn control_is_absent(err: &C200Error) -> bool {
+    matches!(err.errno(), libc::ENOENT | libc::ENOTTY)
+}
 
 fn list_controls(device_path: &str) -> i32 {
     let mut device = match device::RealDevice::open(device_path) {
@@ -163,6 +168,7 @@ fn list_controls(device_path: &str) -> i32 {
         let limits = match device.as_mut() {
             Some(device) => match control_limits(device, control) {
                 Ok(limits) => format_limits(limits),
+                Err(err) if control_is_absent(&err) => UNSUPPORTED_LIMITS.to_string(),
                 Err(err) => {
                     eprintln!(
                         "warning: cannot query limits for {} on {device_path}: {err}",
@@ -338,6 +344,13 @@ mod tests {
         let err = control_limits(&mut fake, control).unwrap_err();
 
         assert_eq!(err.errno(), libc::ENOTTY);
+        assert!(control_is_absent(&err));
+    }
+
+    #[test]
+    fn absent_vendor_errno_is_not_a_query_failure() {
+        assert!(control_is_absent(&C200Error::new(libc::ENOENT)));
+        assert!(!control_is_absent(&C200Error::new(libc::EIO)));
     }
 
     #[test]

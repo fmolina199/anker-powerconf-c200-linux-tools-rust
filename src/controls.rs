@@ -53,12 +53,6 @@ pub const CONTROLS: &[ControlInfo] = &[
         description: "Vendor horizontal mirror",
     },
     ControlInfo {
-        name: "vertical_screen",
-        kind: ControlKind::VendorBool,
-        id: 0x0a,
-        description: "Vendor vertical screen mode",
-    },
-    ControlInfo {
         name: "anti_flicker",
         kind: ControlKind::VendorU8,
         id: 0x12,
@@ -201,8 +195,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn control_table_has_21_entries() {
-        assert_eq!(CONTROLS.len(), 21);
+    fn control_table_has_20_entries() {
+        assert_eq!(CONTROLS.len(), 20);
+    }
+
+    #[test]
+    fn vertical_screen_is_not_a_control() {
+        assert!(find_control("vertical_screen").is_none());
+        assert!(!CONTROLS.iter().any(|control| control.id == 0x0a));
     }
 
     #[test]

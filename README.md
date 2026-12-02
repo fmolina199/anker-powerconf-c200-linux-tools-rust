@@ -25,7 +25,6 @@ Currently exposed controls:
 - `fov`
 - `hdr`
 - `horizontal_flip`
-- `vertical_screen`
 - `anti_flicker`
 - `brightness`
 - `contrast`
@@ -69,10 +68,11 @@ Known FOV presets:
 
 Other confirmed vendor selectors currently wired into the CLI:
 
-- `0x0a`: `vertical_screen`
 - `0x11`: `horizontal_flip`
 - `0x12`: `anti_flicker`
 - `0x13`: `hdr`
+
+The extension unit (`bUnitID 6`) declares `bControlSize 3` with `bmControls` `0x00 0xf8 0x27`, so the selectors the camera advertises are `0x0c`-`0x10`, `0x11`-`0x13` and `0x16`. Of those, the device actually answers extension-unit queries for `0x0d`, `0x0f`, `0x10`, `0x11`, `0x12`, `0x13` and `0x16`; `0x0c` and `0x0e` are advertised but rejected. Selector `0x0a`, previously wired as `vertical_screen`, is not advertised at all and every query for it fails with `ENOENT`, so it was removed from the CLI. `0x0d`, `0x0f` and `0x16` exist on the device but their meaning is not known yet and are not exposed.
 
 ## Releases
 
@@ -117,7 +117,7 @@ pan_absolute                 min=-36000 max=36000 Standard UVC pan
 zoom_absolute                min=100 max=400      Standard UVC zoom
 ```
 
-The ranges are queried from the device: standard controls use `VIDIOC_QUERYCTRL`, vendor controls use the extension-unit `GET_MIN` (`0x82`) and `GET_MAX` (`0x83`) requests decoded at the control's value offset. Vendor boolean controls are reported as `0..1`. Controls the device does not expose are printed as `min=? max=?` with a warning on stderr, and `list-controls` still exits `0` when the device node cannot be opened.
+The ranges are queried from the device: standard controls use `VIDIOC_QUERYCTRL`, vendor controls use the extension-unit `GET_MIN` (`0x82`) and `GET_MAX` (`0x83`) requests decoded at the control's value offset. Vendor boolean controls are reported as `0..1`. Controls the device does not expose are printed as `not supported` without a warning, other limit query failures print `min=? max=?` with a warning on stderr, and `list-controls` still exits `0` when the device node cannot be opened.
 
 Read a control:
 
@@ -161,6 +161,8 @@ Compatibility aliases are also available:
 This implementation is a Rust port of the original C tool. The CLI contract is unchanged: same binary name, subcommands, `--device` flag, output formatting and exit codes (`0` ok, `1` device or ioctl failure, `2` usage or unknown control).
 
 One intentional behavior change: the C `parse_i32` helper truncated `long` to `int32_t`, so values outside the `int32_t` range were accepted and wrapped silently. The Rust version rejects them with `EINVAL`.
+
+Another intentional change: `vertical_screen` (`0x0a`) is no longer a control name, because the camera does not implement that selector. `get vertical_screen` and `set vertical_screen` now report `unknown control` and exit `2` instead of failing on the device with `ENOENT`.
 
 ## Acknowledgements
 
